@@ -10,6 +10,10 @@ const s3Client = new S3Client({
     accessKeyId: env.AWS_ACCESS_KEY_ID,
     secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
   },
+  // Disable automatic checksum — AWS SDK v3 adds x-amz-checksum-crc32 by default
+  // which breaks presigned URLs when uploaded from Postman/curl (signature mismatch)
+  requestChecksumCalculation: 'WHEN_REQUIRED',
+  responseChecksumValidation: 'WHEN_REQUIRED',
 });
 
 export class StorageService {
@@ -30,7 +34,7 @@ export class StorageService {
         ContentLength: fileSizeBytes,
       });
 
-      const signedUrl = await getSignedUrl(s3Client, command, { expiresIn: 300 }); // 5 minutes
+      const signedUrl = await getSignedUrl(s3Client, command, { expiresIn: 300 });
       logger.info(`Generated presigned upload URL for: temp/${key}`);
       return signedUrl;
     } catch (error) {

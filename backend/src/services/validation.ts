@@ -7,6 +7,7 @@ import { hashService } from './hashService.js';
 import { logger } from '../utils/logger.js';
 import { AppError } from '../utils/errors.js';
 import fs from 'fs/promises';
+import { enqueuePipelineJob } from './pipelineService.js';
 
 /**
  * Validation Service - orchestrates the validation pipeline
@@ -273,6 +274,14 @@ export class ValidationService {
     });
 
     logger.info(`Image accepted: ${imageId}`);
+
+    // Enqueue to pipeline
+    try {
+      await enqueuePipelineJob(imageId);
+    } catch (error) {
+      logger.error(`Failed to enqueue pipeline job for image ${imageId}:`, error as Error);
+      // Don't fail validation if pipeline enqueue fails
+    }
   }
 
   /**
