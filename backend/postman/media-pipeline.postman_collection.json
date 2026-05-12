@@ -1,0 +1,155 @@
+{
+  "info": {
+    "name": "Argon Media Processing Pipeline",
+    "description": "Full flow: Upload → Validation → Pipeline → Variants",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "imageId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "uploadUrl",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health",
+        "description": "Verify the server is running"
+      }
+    },
+    {
+      "name": "2. Request Upload URL",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const res = pm.response.json();",
+              "pm.collectionVariables.set('imageId', res.imageId);",
+              "pm.collectionVariables.set('uploadUrl', res.uploadUrl);",
+              "console.log('imageId:', res.imageId);",
+              "console.log('uploadUrl:', res.uploadUrl);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/images/upload-url",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filename\": \"test-image.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"fileSizeBytes\": 204800\n}"
+        },
+        "description": "Step 1: Get a presigned S3 URL. Saves imageId and uploadUrl to collection variables automatically."
+      }
+    },
+    {
+      "name": "3. Upload Image to S3 (PUT)",
+      "request": {
+        "method": "PUT",
+        "url": "{{uploadUrl}}",
+        "header": [
+          { "key": "Content-Type", "value": "image/jpeg" }
+        ],
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": ""
+          }
+        },
+        "description": "Step 2: Upload the actual image binary to S3 using the presigned URL from step 2.\n\nIn Postman:\n- Set body to 'binary'\n- Select a JPEG file from your machine\n- The URL is auto-filled from step 2"
+      }
+    },
+    {
+      "name": "4. Complete Upload (trigger validation)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/images/complete-upload",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"imageId\": \"{{imageId}}\"\n}"
+        },
+        "description": "Step 3: Tell the backend the upload is done. This triggers async validation (blur, face, duplicate checks). Returns 202 Accepted."
+      }
+    },
+    {
+      "name": "5. Poll Image Validation Status",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/images/{{imageId}}/status",
+        "description": "Step 4: Poll until status is ACCEPTED or REJECTED.\n\nExpected values:\n- PENDING → still validating\n- ACCEPTED → passed validation, pipeline has started\n- REJECTED → failed validation (check rejectionReason)"
+      }
+    },
+    {
+      "name": "6. Poll Pipeline Status",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/pipeline/{{imageId}}",
+        "description": "Step 5: Poll pipeline processing status.\n\nExpected values:\n- status: PENDING → queued, workers not picked it up yet\n- status: PROCESSING + currentStage: 'conversion' → conversion worker running\n- status: PROCESSING + currentStage: 'compression' → compression worker running\n- status: PROCESSING + currentStage: 'variant' → variant worker running\n- status: COMPLETE → all 3 variants ready\n- status: FAILED → check errorReason field"
+      }
+    },
+    {
+      "name": "7. Get Variants (signed URLs)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/pipeline/{{imageId}}/variants",
+        "description": "Step 6: Retrieve all generated variants with signed S3 URLs (24hr expiry).\n\nOnly returns variants when status is COMPLETE.\nReturns thumbnail (150x150), web (800px), full (1920px)."
+      }
+    },
+    {
+      "name": "--- Other Endpoints ---",
+      "item": [
+        {
+          "name": "Get Image Details",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/images/{{imageId}}",
+            "description": "Get full image record with signed URL"
+          }
+        },
+        {
+          "name": "List All Images",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/images?page=1&limit=20",
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "20" },
+                { "key": "status", "value": "ACCEPTED", "disabled": true }
+              ]
+            },
+            "description": "Paginated list. Filter by status with ?status=ACCEPTED|REJECTED|PENDING"
+          }
+        },
+        {
+          "name": "Delete Image",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/images/{{imageId}}",
+            "description": "Soft-delete image. Returns 204 No Content."
+          }
+        }
+      ]
+    }
+  ]
+}

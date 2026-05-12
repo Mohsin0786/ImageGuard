@@ -4,6 +4,7 @@ import { helmetMiddleware, corsMiddleware } from './middleware/security.js';
 import { logger } from './utils/logger.js';
 import { AppError } from './utils/errors.js';
 import imagesRouter from './routes/images.js';
+import pipelineRouter from './routes/pipelineRoutes.js';
 
 // Initialize Express app
 const app = express();
@@ -20,6 +21,7 @@ app.get('/health', (_req, res) => {
 
 // Mount API routes
 app.use('/api/images', imagesRouter);
+app.use('/api/pipeline', pipelineRouter);
 
 // 404 handler
 app.use((_req, res) => {
